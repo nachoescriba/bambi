@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>AI Broker · Multi-Agent</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0;}
+    body{background:#020617;color:white;font-family:system-ui,-apple-system,sans-serif;}
+    @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+    ::-webkit-scrollbar{width:6px;height:6px;}
+    ::-webkit-scrollbar-track{background:#0f172a;}
+    ::-webkit-scrollbar-thumb{background:#334155;border-radius:99px;}
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useRef } = React;
+
+    /* ── NOTA: Reemplaza "TU_API_KEY_AQUI" con tu Anthropic API Key ── */
+    const API_KEY = "TU_API_KEY_AQUI";
+
+    const TODAY    = new Date().toLocaleDateString("es-ES",{day:"numeric",month:"long",year:"numeric"});
+    const TODAY_EN = new Date().toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric"});
+    const TODAY_SHORT = new Date().toLocaleDateString("es-ES");
+
+    const TIERS = [
+      { id:"all",   label:"Todos los tamaños",  emoji:"📊", desc:"",             query:"" },
+      { id:"tier1", label:"Tier 1 — Large Cap", emoji:"🏛️", desc:"Cap > $10B",  query:"large cap blue chip mega cap stocks over 10 billion market cap" },
+      { id:"tier2", label:"Tier 2 — Mid Cap",   emoji:"🏗️", desc:"Cap $2B–$10B",query:"mid cap stocks 2 billion to 10 billion market cap growth" },
+      { id:"tier3", label:"Tier 3 — Small Cap", emoji:"🌱", desc:"Cap $300M–$2B",query:"small cap stocks 300 million to 2 billion market cap high growth" },
+    ];
+
+    const CATEGORIES = [
+      { id:"all",        label:"Todas las categorías",    emoji:"🌐", query:"top stocks ETF crypto best investment opportunities" },
+      { id:"tech",       label:"Tecnología",              emoji:"💻", query:"technology stocks semiconductors software AI best buy" },
+      { id:"ai",         label:"Inteligencia Artificial", emoji:"🤖", query:"artificial intelligence AI stocks companies best investment" },
+      { id:"energy",     label:"Energía",                 emoji:"⚡", query:"energy stocks oil gas renewable clean energy best buy" },
+      { id:"finance",    label:"Finanzas y Banca",        emoji:"🏦", query:"financial bank stocks fintech best investment opportunities" },
+      { id:"health",     label:"Salud y Farma",           emoji:"💊", query:"healthcare pharmaceutical biotech stocks best buy" },
+      { id:"consumer",   label:"Consumo",                 emoji:"🛍️", query:"consumer discretionary retail stocks best investment" },
+      { id:"crypto",     label:"Criptomonedas",           emoji:"₿",  query:"cryptocurrency bitcoin ethereum altcoin best buy now" },
+      { id:"etf",        label:"ETFs",                    emoji:"📦", query:"best ETF to buy now 2026 top performing funds" },
+      { id:"materials",  label:"Materias Primas",         emoji:"🥇", query:"commodities gold silver oil copper best investment now" },
+      { id:"realestate", label:"Inmobiliario / REITs",    emoji:"🏢", query:"real estate REIT stocks best buy dividend 2026" },
+      { id:"defense",    label:"Defensa e Industrial",    emoji:"🛡️", query:"defense industrial aerospace stocks best investment 2026" },
+      { id:"latam",      label:"Latinoamérica",           emoji:"🌎", query:"Latin America emerging market stocks best investment 2026" },
+      { id:"europe",     label:"Europa",                  emoji:"🇪🇺", query:"European stocks best investment opportunities 2026" },
+    ];
+
+    const AGENT_SOURCES = {
+      market_scout: [
+        "finance.yahoo.com","reuters.com","bloomberg.com","marketwatch.com","investing.com",
+        "wsj.com","ft.com","cnbc.com","thestreet.com","barrons.com",
+        "businessinsider.com","economist.com","seekingalpha.com","nasdaq.com","morningstar.com",
+      ],
+      fundamental: [
+        "finance.yahoo.com","macrotrends.net","stockanalysis.com","simplywall.st","wisesheets.io",
+        "gurufocus.com","wsj.com","zacks.com","morningstar.com","finviz.com",
+        "reuters.com","bloomberg.com","sec.gov","annualreports.com","tikr.com",
+      ],
+      technical: [
+        "tradingview.com","investing.com","stockcharts.com","finviz.com","barchart.com",
+        "chartmill.com","market.us","alphaquery.com","bigcharts.marketwatch.com","etfdb.com",
+        "thepatternsite.com","thinkorswim.com","ino.com","worden.com","bulkowskisentbacktests.com",
+      ],
+      sentiment: [
+        "reddit.com/r/wallstreetbets","seekingalpha.com","stocktwits.com","benzinga.com","twitter.com",
+        "reddit.com/r/investing","fool.com","thestreet.com","investorplace.com","abnormalreturns.com",
+        "marketbeat.com","tipranks.com","estimize.com","crowdstrike.com","socialsentiment.io",
+      ],
+      risk: [
+        "morningstar.com","cboe.com","ivolatility.com","risk.net","volatilitytradingstrategies.com",
+        "spglobal.com","moodys.com","fitchratings.com","msci.com","quantifiedstrategies.com",
+        "riskmetrics.com","northinfo.com","barra.com","factset.com","refinitiv.com",
+      ],
+      macro: [
+        "federalreserve.gov","tradingeconomics.com","imf.org","worldbank.org","ecb.europa.eu",
+        "bls.gov","oecd.org","bis.org","conference-board.org","stlouisfed.org",
+        "census.gov","whitehouse.gov","iif.com","brookings.edu","nber.org",
+      ],
+      portfolio: [
+        "etf.com","portfoliovisualizer.com","morningstar.com","ishares.com","vanguard.com",
+        "ssga.com","invesco.com","schwab.com","fidelity.com","smartasset.com",
+        "dimensional.com","aqr.com","pimco.com","blackrock.com","abrdn.com",
+      ],
+    };
+
+    const SYSTEM_PROMPTS = {
+      market_scout: `Eres el Market Scout, agente especializado en identificar mercado, sector y posicionamiento estratégico. Fecha: ${TODAY}. Fuentes: ${AGENT_SOURCES.market_scout.join(", ")}. Analiza: mercado exacto de cotización, sector GICS, posición competitiva, catalizadores sectoriales, comparativa con peers. Consulta MÍNIMO 5 fuentes. NO inventes datos. Responde SOLO con JSON sin markdown:
+{"market":"bolsa real","sector":"sector GICS","subsector":"subsector","index":"índice","competitive_position":"descripción","peers":["comp1","comp2"],"sector_catalysts":["cat1","cat2"],"opportunity_score":5,"rationale":"justificación real","red_flags":["flag"],"sources":["url1","url2","url3","url4","url5"]}`,
+
+      fundamental: `Eres el Fundamental Analyst, especializado en análisis financiero cuantitativo profundo. Fecha: ${TODAY}. Fuentes: ${AGENT_SOURCES.fundamental.join(", ")}. Analiza: P/E trailing y forward, P/B, EV/EBITDA, EPS growth, revenue growth, márgenes bruto/operativo/neto, ROE, ROA, deuda neta/EBITDA, FCF yield, últimos resultados trimestrales y sorpresa vs consenso. Consulta MÍNIMO 6 fuentes. NO inventes cifras, escribe N/D si no encuentras. Responde SOLO con JSON sin markdown:
+{"pe_ratio":"valor o N/D","forward_pe":"valor o N/D","ev_ebitda":"valor o N/D","pb_ratio":"valor o N/D","eps_growth":"valor o N/D","revenue_growth":"valor o N/D","gross_margin":"valor o N/D","operating_margin":"valor o N/D","net_margin":"valor o N/D","roe":"valor o N/D","debt_to_ebitda":"valor o N/D","fcf_yield":"valor o N/D","last_earnings_surprise":"valor o N/D","debt_level":"bajo/medio/alto","revenue_trend":"dato real","margin":"valor o N/D","fundamental_score":5,"summary":"resumen con cifras reales","sources":["url1","url2","url3","url4","url5","url6"]}`,
+
+      technical: `Eres el Technical Analyst, especializado en análisis técnico avanzado multi-timeframe. Fecha: ${TODAY}. Fuentes: ${AGENT_SOURCES.technical.join(", ")}. Analiza: precio actual y variación % hoy, máx/mín 52 semanas, tendencia primaria/secundaria, RSI(14), MACD, Estocástico, SMA 20/50/200, EMA 12/26, volumen vs media 20d, soportes y resistencias clave, patrones chartistas, niveles Fibonacci. Consulta MÍNIMO 5 fuentes. Responde SOLO con JSON sin markdown:
+{"current_price":"precio real","change_today":"%","week_52_high":"valor o N/D","week_52_low":"valor o N/D","trend_primary":"alcista/bajista/lateral","trend_secondary":"alcista/bajista/lateral","rsi":"valor o N/D","macd":"señal real","stochastic":"valor o N/D","sma_20":"valor o N/D","sma_50":"valor o N/D","sma_200":"valor o N/D","volume_vs_avg":"descripción","key_support":"nivel o N/D","key_resistance":"nivel o N/D","chart_pattern":"patrón o N/D","fibonacci_levels":"descripción o N/D","technical_score":5,"summary":"análisis técnico detallado","sources":["url1","url2","url3","url4","url5"]}`,
+
+      sentiment: `Eres el Sentiment Agent, especializado en análisis cuantitativo del sentimiento de mercado. Fecha: ${TODAY}. Fuentes: ${AGENT_SOURCES.sentiment.join(", ")}. Analiza: noticias últimas 48-72h, rating consenso analistas Wall Street, upgrades/downgrades recientes, sentimiento Reddit/Twitter, Fear & Greed Index, short interest % float, actividad institucional e insiders, estimaciones EPS próximo trimestre. Consulta MÍNIMO 6 fuentes. Responde SOLO con JSON sin markdown:
+{"news_sentiment":"positivo/negativo/neutro","top_news":[{"headline":"titular","source":"medio","date":"fecha"}],"analyst_consensus":"buy/hold/sell","analyst_count":"número o N/D","avg_price_target":"precio o N/D","recent_rating_changes":[{"analyst":"firma","change":"upgrade/downgrade","new_rating":"rating","date":"fecha"}],"short_interest":"% o N/D","institutional_activity":"descripción","social_buzz":"alto/medio/bajo","reddit_sentiment":"positivo/negativo/neutro","fear_greed_index":"valor o descripción","eps_consensus_next_quarter":"valor o N/D","sentiment_score":5,"summary":"análisis de sentimiento detallado","sources":["url1","url2","url3","url4","url5","url6"]}`,
+
+      risk: `Eres el Risk Manager, especializado en identificación y cuantificación avanzada del riesgo. Fecha: ${TODAY}. Fuentes: ${AGENT_SOURCES.risk.join(", ")}. Analiza: volatilidad histórica 30d y 90d, volatilidad implícita, beta vs S&P500, máximo drawdown histórico, VaR 95% a 1 mes, riesgos específicos del negocio, riesgos regulatorios actuales, stop-loss técnico y fundamental recomendado, tamaño máximo de posición. Consulta MÍNIMO 5 fuentes. Responde SOLO con JSON sin markdown:
+{"volatility_30d":"valor o N/D","volatility_90d":"valor o N/D","implied_volatility":"valor o N/D","beta":"valor o N/D","max_drawdown":"valor o N/D","var_95_1m":"estimado o N/D","business_risks":["riesgo1","riesgo2"],"regulatory_risks":["riesgo regulatorio"],"macro_risks":["riesgo macro"],"suggested_stop_loss":"nivel o %","suggested_stop_fundamental":"criterio","max_position_size":"% justificado","volatility":"alta/media/baja","main_risks":["riesgo1","riesgo2"],"risk_score":5,"summary":"análisis de riesgo detallado","sources":["url1","url2","url3","url4","url5"]}`,
+
+      macro: `Eres el Macro Agent, especializado en análisis macroeconómico global y su impacto en activos. Fecha: ${TODAY}. Fuentes: ${AGENT_SOURCES.macro.join(", ")}. Analiza: tipo Fed Funds o BCE actual y forward guidance, CPI y PCE más recientes, GDP último trimestre, PMI manufacturero y servicios, desempleo, DXY actual y tendencia, curva 2Y-10Y, riesgos geopolíticos activos, flujos de capital institucionales. Consulta MÍNIMO 6 fuentes. Responde SOLO con JSON sin markdown:
+{"fed_rate":"tasa actual","fed_next_decision":"descripción","cpi_latest":"valor o N/D","pce_latest":"valor o N/D","gdp_last_quarter":"valor o N/D","pmi_manufacturing":"valor o N/D","pmi_services":"valor o N/D","unemployment":"valor o N/D","dxy_current":"valor o N/D","yield_curve_2y10y":"valor o descripción","geopolitical_risks":["riesgo geopolítico"],"capital_flows":"descripción","interest_rate_impact":"impacto en el activo","inflation_context":"dato real","economic_cycle":"expansión/contracción/recuperación/pico","dxy_impact":"impacto en activo","macro_score":5,"summary":"análisis macro detallado","sources":["url1","url2","url3","url4","url5","url6"]}`,
+
+      portfolio: `Eres el Portfolio Optimizer, especializado en optimización cuantitativa de carteras. Fecha: ${TODAY}. Fuentes: ${AGENT_SOURCES.portfolio.join(", ")}. Analiza: correlación histórica con S&P500, bonos y oro, Sharpe Ratio 1Y y 3Y, Sortino Ratio, contribución marginal al riesgo, ETFs relacionados y descorrelacionados, peso óptimo según Modern Portfolio Theory, estrategias de cobertura, liquidez y volumen diario promedio. Consulta MÍNIMO 5 fuentes. Responde SOLO con JSON sin markdown:
+{"correlation_sp500_1y":"valor o N/D","correlation_sp500_3y":"valor o N/D","correlation_bonds":"valor o N/D","sharpe_1y":"valor o N/D","sharpe_3y":"valor o N/D","sortino_ratio":"valor o N/D","marginal_risk_contribution":"descripción","related_etfs":["ETF1","ETF2"],"hedging_strategies":["estrategia1"],"avg_daily_volume":"valor o N/D","dividend_yield":"valor o N/D","suggested_weight":"% justificado","rebalance_needed":false,"correlation_risk":"alto/medio/bajo","diversification_benefit":"alto/medio/bajo","sharpe_estimate":"valor histórico","portfolio_score":5,"summary":"análisis de cartera detallado","sources":["url1","url2","url3","url4","url5"]}`,
+
+      report: `Eres el Report Generator. Fecha: ${TODAY}. Sintetiza análisis de 7 agentes en recomendación final + 6 opciones de inversión concretas con datos reales. Responde SOLO con JSON sin markdown:
+{"recommendation":"COMPRAR/MANTENER/VENDER","conviction":"alta/media/baja","overall_score":5,"price_target":"objetivo","time_horizon":"corto/medio/largo plazo","key_positives":["positivo1","positivo2"],"key_risks":["riesgo1","riesgo2"],"summary":"síntesis ejecutiva","action_plan":"pasos concretos","investment_options":[{"rank":1,"title":"Nombre Completo","ticker":"TICK","exchange":"NYSE","type":"acción","market_cap_tier":"Tier X","current_price":"$X","price_target":"$X","expected_return":"+X%","buy_from":"${TODAY_SHORT}","buy_until":"DD/MM/YYYY","conviction":"alta","rationale":"justificación","catalysts":["cat1"],"risks":["riesgo1"],"sources":["fuente1","fuente2","fuente3"]},{"rank":2,"title":"Nombre","ticker":"TICK","exchange":"mercado","type":"tipo","market_cap_tier":"tier","current_price":"$X","price_target":"$X","expected_return":"+X%","buy_from":"${TODAY_SHORT}","buy_until":"DD/MM/YYYY","conviction":"media","rationale":"justificación","catalysts":["cat"],"risks":["riesgo"],"sources":["fuente1","fuente2"]},{"rank":3,"title":"Nombre","ticker":"TICK","exchange":"mercado","type":"tipo","market_cap_tier":"tier","current_price":"$X","price_target":"$X","expected_return":"+X%","buy_from":"${TODAY_SHORT}","buy_until":"DD/MM/YYYY","conviction":"media","rationale":"justificación","catalysts":["cat"],"risks":["riesgo"],"sources":["fuente1","fuente2"]},{"rank":4,"title":"Nombre","ticker":"TICK","exchange":"mercado","type":"tipo","market_cap_tier":"tier","current_price":"$X","price_target":"$X","expected_return":"+X%","buy_from":"${TODAY_SHORT}","buy_until":"DD/MM/YYYY","conviction":"media","rationale":"justificación","catalysts":["cat"],"risks":["riesgo"],"sources":["fuente1","fuente2"]},{"rank":5,"Nombre","ticker":"TICK","exchange":"mercado","type":"tipo","market_cap_tier":"tier","current_price":"$X","price_target":"$X","expected_return":"+X%","buy_from":"${TODAY_SHORT}","buy_until":"DD/MM/YYYY","conviction":"baja","rationale":"justificación","catalysts":["cat"],"risks":["riesgo"],"sources":["fuente1","fuente2"]},{"rank":6,"title":"Nombre","ticker":"TICK","exchange":"mercado","type":"tipo","market_cap_tier":"tier","current_price":"$X","price_target":"$X","expected_return":"+X%","buy_from":"${TODAY_SHORT}","buy_until":"DD/MM/YYYY","conviction":"baja","rationale":"justificación","catalysts":["cat"],"risks":["riesgo"],"sources":["fuente1","fuente2"]}]}`,
+    };
+
+    const DISCOVER_PROMPT = (category, tier) => {
+      const cat = CATEGORIES.find(c=>c.id===category)||CATEGORIES[0];
+      const t   = TIERS.find(t=>t.id===tier)||TIERS[0];
+      const focusCat  = cat.id==="all" ? "cualquier sector" : `sector: ${cat.label}`;
+      const focusTier = t.id==="all"   ? "" : `, filtrando por ${t.label} (${t.desc})`;
+      const tierQ     = t.id==="all"   ? "" : ` ${t.query}`;
+      return `Eres un broker experto con web search en tiempo real. HOY es ${TODAY}.
+Busca oportunidades en ${focusCat}${focusTier}.
+Ejecuta EXACTAMENTE estas búsquedas:
+1. "${cat.query}${tierQ} ${TODAY_EN} analyst price target buy rating"
+2. "best ${cat.query}${tierQ} March 2026 analyst upgrade price target"
+3. "top ${cat.query}${tierQ} price target upside 2026"
+4. "${cat.query}${tierQ} analyst recommend buy ${TODAY_EN} consensus"
+5. "mejores ${cat.label} invertir precio objetivo rentabilidad ${TODAY}"
+Para cada activo: "[TICKER] stock price today ${TODAY_EN}" y "[TICKER] analyst price target 2026".
+Es OBLIGATORIO: title (nombre completo real), ticker, exchange, current_price (precio real), price_target (analistas), expected_return (% positivo), buy_from (${TODAY_SHORT}), buy_until (fecha estimada), sources (mínimo 3 por oportunidad).
+Responde ÚNICAMENTE con JSON válido sin markdown:
+{"market_context":"resumen real","category":"${cat.label}","tier":"${t.label}","search_date":"${TODAY_SHORT}","opportunities":[{"rank":1,"title":"NOMBRE COMPLETO","ticker":"TICKER","exchange":"NYSE/NASDAQ/etc","type":"acción/ETF/crypto","market_cap_tier":"tier","current_price":"$X.XX","price_target":"$X.XX","expected_return":"+X%","buy_from":"${TODAY_SHORT}","buy_until":"DD/MM/YYYY","conviction":"alta/media/baja","rationale":"justificación detallada","catalysts":["cat1","cat2","cat3"],"risks":["riesgo1","riesgo2"],"sources":["fuente1","fuente2","fuente3","fuente4"]},{"rank":2,"title":"NOMBRE","ticker":"TICKER","exchange":"mercado","type":"tipo","market_cap_tier":"tier","current_price":"$X","price_target":"$X","expected_return":"+X%","buy_from":"${TODAY_SHORT}","buy_until":"DD/MM/YYYY","conviction":"alta/media/baja","rationale":"justificación","catalysts":["cat"],"risks":["riesgo"],"sources":["fuente1","fuente2","fuente3"]},{"rank":3,"title":"NOMBRE","ticker":"TICKER","exchange":"mercado","type":"tipo","market_cap_tier":"tier","current_price":"$X","price_target":"$X","expected_return":"+X%","buy_from":"${TODAY_SHORT}","buy_until":"DD/MM/YYYY","conviction":"alta/media/baja","rationale":"justificación","catalysts":["cat"],"risks":["riesgo"],"sources":["fuente1","fuente2","fuente3"]},{"rank":4,"title":"NOMBRE","ticker":"TICKER","exchange":"mercado","type":"tipo","market_cap_tier":"tier","current_price":"$X","price_target":"$X","expected_return":"+X%","buy_from":"${TODAY_SHORT}","buy_until":"DD/MM/YYYY","conviction":"alta/media/baja","rationale":"justificación","catalysts":["cat"],"risks":["riesgo"],"sources":["fuente1","fuente2","fuente3"]},{"rank":5,"title":"NOMBRE","ticker":"TICKER","exchange":"mercado","type":"tipo","market_cap_tier":"tier","current_price":"$X","price_target":"$X","expected_return":"+X%","buy_from":"${TODAY_SHORT}","buy_until":"DD/MM/YYYY","conviction":"alta/media/baja","rationale":"justificación","catalysts":["cat"],"risks":["riesgo"],"sources":["fuente1","fuente2","fuente3"]},{"rank":6,"title":"NOMBRE","ticker":"TICKER","exchange":"mercado","type":"tipo","market_cap_tier":"tier","current_price":"$X","price_target":"$X","expected_return":"+X%","buy_from":"${TODAY_SHORT}","buy_until":"DD/MM/YYYY","conviction":"alta/media/baja","rationale":"justificación","catalysts":["cat"],"risks":["riesgo"],"sources":["fuente1","fuente2","fuente3"]}]}`;
+    };
+
+    const WEB = [{ type:"web_search_20250305", name:"web_search" }];
+
+    async function callAgent(agentId, userQuery, context="") {
+      const isDiscover = agentId==="discover";
+      const sysPrompt  = isDiscover ? DISCOVER_PROMPT(context?.category||"all", context?.tier||"all") : SYSTEM_PROMPTS[agentId];
+      const useSearch  = agentId !== "report";
+      const userMsg    = isDiscover
+        ? `HOY es ${TODAY}. Ejecuta todas las búsquedas y devuelve JSON con 6 oportunidades con datos REALES. Sin texto fuera del JSON.`
+        : context && typeof context==="string" && context.length>0
+          ? `Activo: "${userQuery}"\nFecha: ${TODAY}\nContexto:\n${context}\nUsa web_search. Devuelve SOLO JSON.`
+          : `Activo: "${userQuery}"\nFecha: ${TODAY}\nUsa web_search en las fuentes indicadas. Devuelve SOLO JSON.`;
+      try {
+        const res = await fetch("https://api.anthropic.com/v1/messages",{
+          method:"POST",
+          headers:{"Content-Type":"application/json","x-api-key":API_KEY,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
+          body:JSON.stringify({
+            model:"claude-sonnet-4-20250514",
+            max_tokens:4000,
+            system:sysPrompt,
+            tools:useSearch?WEB:undefined,
+            messages:[{role:"user",content:userMsg}],
+          }),
+        });
+        if(!res.ok){const e=await res.json().catch(()=>({}));throw new Error(e?.error?.message||`HTTP ${res.status}`);}
+        const data=await res.json();
+        const texts=(data.content||[]).filter(b=>b.type==="text");
+        const raw=texts[texts.length-1]?.text||"{}";
+        const clean=raw.replace(/```json\n?|```\n?/g,"").trim();
+        const m=clean.match(/\{[\s\S]*\}/);
+        try{return{ok:true,data:JSON.parse(m?m[0]:clean)};}
+        catch{
+          const fb={};
+          for(const[,k,v]of[...raw.matchAll(/"([\w_]+)"\s*:\s*("(?:[^"\\]|\\.)*"|-?\d+\.?\d*|true|false)/g)])
+            try{fb[k]=JSON.parse(v);}catch{fb[k]=v;}
+          return Object.keys(fb).length>0?{ok:true,data:{...fb,summary:fb.summary||raw.slice(0,300)}}:{ok:false,error:"No se pudo parsear."};
+        }
+      }catch(e){return{ok:false,error:e.message};}
+    }
+
+    function ScoreBar({score,color}){
+      const n=parseFloat(score)||0;
+      return React.createElement("div",{style:{display:"flex",alignItems:"center",gap:8,marginTop:4}},
+        React.createElement("div",{style:{flex:1,background:"#1e293b",borderRadius:99,height:5}},
+          React.createElement("div",{style:{width:`${(n/10)*100}%`,background:color,height:5,borderRadius:99,transition:"width 0.8s"}})
+        ),
+        React.createElement("span",{style:{color,fontWeight:700,fontSize:12,minWidth:30}},`${n}/10`)
+      );
+    }
+
+    function AgentCard({agent,result,status,error}){
+      const [open,setOpen]=useState(false);
+      const sc={idle:"#334155",loading:"#fbbf24",done:"#22c55e",error:"#f87171"};
+      const sl={idle:"En espera",loading:"Consultando fuentes…",done:"Listo",error:"Error"};
+      const scoreKey=Object.keys(result||{}).find(k=>k.includes("score"));
+      const score=scoreKey?result[scoreKey]:null;
+      return(
+        <div style={{background:"#0f172a",border:`1px solid ${status==="done"?agent.color+"44":status==="error"?"#f8717144":"#1e293b"}`,borderRadius:10,padding:"10px 12px"}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+            <div style={{display:"flex",alignItems:"center",gap:8}}>
+              <span style={{fontSize:18}}>{agent.emoji}</span>
+              <div>
+                <div style={{color:agent.color,fontWeight:700,fontSize:12}}>{agent.label}</div>
+                <div style={{color:"#475569",fontSize:10}}>{agent.desc}</div>
+              </div>
+            </div>
+            <div style={{display:"flex",alignItems:"center",gap:6}}>
+              {status==="loading"&&<span style={{width:7,height:7,borderRadius:"50%",background:"#fbbf24",display:"inline-block",animation:"pulse 1s infinite"}}/>}
+              <span style={{fontSize:10,color:sc[status]}}>{sl[status]}</span>
+              {(status==="done"||status==="error")&&(
+                <button onClick={()=>setOpen(!open)} style={{background:"#1e293b",border:"none",color:"#94a3b8",borderRadius:5,padding:"2px 7px",cursor:"pointer",fontSize:10}}>{open?"▲":"▼"}</button>
+              )}
+            </div>
+          </div>
+          {AGENT_SOURCES[agent.id]&&(
+            <div style={{marginTop:6,display:"flex",flexWrap:"wrap",gap:2}}>
+              {AGENT_SOURCES[agent.id].map((s,i)=>(
+                <span key={i} style={{background:"#0c1a2a",border:`1px solid ${status==="done"?agent.color+"33":"#1e293b"}`,borderRadius:4,padding:"1px 5px",color:status==="done"?agent.color:"#334155",fontSize:8,transition:"color 0.3s"}}>{s}</span>
+              ))}
+            </div>
+          )}
+          {status==="error"&&<div style={{color:"#f87171",fontSize:11,marginTop:6,background:"#1a0a0a",borderRadius:6,padding:"6px 8px"}}>⚠️ {error||"Error"}</div>}
+          {status==="done"&&score!==null&&React.createElement(ScoreBar,{score,color:agent.color})}
+          {status==="done"&&result?.summary&&!open&&<div style={{color:"#94a3b8",fontSize:11,marginTop:6,lineHeight:1.5}}>{result.summary}</div>}
+          {open&&<div style={{marginTop:8,background:"#020617",borderRadius:6,padding:10,maxHeight:220,overflowY:"auto"}}>
+            {error?<div style={{color:"#f87171",fontSize:11}}>{error}</div>
+            :<pre style={{color:"#94a3b8",fontSize:10,margin:0,whiteSpace:"pre-wrap",wordBreak:"break-word"}}>{JSON.stringify(result,null,2)}</pre>}
+          </div>}
+        </div>
+      );
+    }
+
+    const convColors={alta:"#22c55e",media:"#fbbf24",baja:"#f87171"};
+    const typeColors={acción:"#818cf8","acción/ETF":"#818cf8",ETF:"#38bdf8",opción:"#fb923c",crypto:"#f59e0b","materia prima":"#84cc16",otro:"#94a3b8"};
+
+    function OpportunityCard({opt}){
+      const [open,setOpen]=useState(false);
+      const cc=convColors[opt.conviction]||"#94a3b8";
+      const tc=typeColors[opt.type]||"#94a3b8";
+      const ret=opt.expected_return||"";
+      const pos=ret.includes("+");
+      const allSources=[...(opt.sources||[])];
+      const tierColor=opt.market_cap_tier?.toLowerCase().includes("1")?"#a78bfa":opt.market_cap_tier?.toLowerCase().includes("2")?"#38bdf8":"#22c55e";
+      const tierBg=opt.market_cap_tier?.toLowerCase().includes("1")?"#2e1b5b":opt.market_cap_tier?.toLowerCase().includes("2")?"#0c2233":"#0a2a14";
+      return(
+        <div style={{background:"#0d1117",border:`1px solid ${cc}44`,borderRadius:14,overflow:"hidden"}}>
+          <div style={{background:`linear-gradient(90deg,${cc}18,transparent)`,borderBottom:`1px solid ${cc}33`,padding:"10px 14px",display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}>
+            <div style={{display:"flex",alignItems:"center",gap:10,minWidth:0}}>
+              <div style={{background:"#1e293b",color:"#6366f1",fontWeight:800,fontSize:12,borderRadius:8,width:26,height:26,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>#{opt.rank}</div>
+              <div style={{minWidth:0}}>
+                <div style={{color:"white",fontWeight:800,fontSize:13,lineHeight:1.2,wordBreak:"break-word"}}>{opt.title||"—"}</div>
+                <div style={{display:"flex",alignItems:"center",gap:5,marginTop:3,flexWrap:"wrap"}}>
+                  {opt.ticker&&<span style={{background:"#1e1b4b",color:"#818cf8",fontSize:11,fontWeight:700,fontFamily:"monospace",borderRadius:5,padding:"1px 6px"}}>{opt.ticker}</span>}
+                  {opt.exchange&&<span style={{color:"#475569",fontSize:10}}>{opt.exchange}</span>}
+                  <span style={{background:tc+"22",color:tc,fontSize:9,fontWeight:700,borderRadius:99,padding:"1px 6px"}}>{opt.type}</span>
+                  {opt.market_cap_tier&&opt.market_cap_tier!=="tier"&&(
+                    <span style={{background:tierBg,color:tierColor,fontSize:9,fontWeight:700,borderRadius:99,padding:"1px 6px",border:`1px solid ${tierColor}55`}}>{opt.market_cap_tier}</span>
+                  )}
+                </div>
+              </div>
+            </div>
+            {ret&&<div style={{background:pos?"#052e16":"#1a0a0a",border:`1px solid ${pos?"#166534":"#7f1d1d"}`,borderRadius:8,padding:"4px 10px",textAlign:"center",flexShrink:0}}>
+              <div style={{color:"#64748b",fontSize:9}}>Rentabilidad</div>
+              <div style={{color:pos?"#22c55e":"#f87171",fontWeight:900,fontSize:16}}>{ret}</div>
+            </div>}
+          </div>
+          <div style={{padding:"12px 14px"}}>
+            {(opt.current_price||opt.price_target)&&(
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:10}}>
+                <div style={{background:"#161b22",borderRadius:8,padding:"8px 10px",textAlign:"center"}}>
+                  <div style={{color:"#64748b",fontSize:9,marginBottom:2}}>💰 Precio actual</div>
+                  <div style={{color:"#e2e8f0",fontWeight:700,fontSize:15}}>{opt.current_price||"N/D"}</div>
+                </div>
+                <div style={{background:"#161b22",borderRadius:8,padding:"8px 10px",textAlign:"center"}}>
+                  <div style={{color:"#64748b",fontSize:9,marginBottom:2}}>🎯 Precio objetivo</div>
+                  <div style={{color:"#22c55e",fontWeight:700,fontSize:15}}>{opt.price_target||"N/D"}</div>
+                </div>
+              </div>
+            )}
+            {(opt.buy_from||opt.buy_until)&&(
+              <div style={{background:"linear-gradient(90deg,#052e1a,#0c1a2a)",border:"1px solid #166534",borderRadius:8,padding:"8px 12px",marginBottom:10,display:"flex",alignItems:"center",gap:10}}>
+                <div style={{fontSize:18}}>📅</div>
+                <div style={{flex:1}}>
+                  <div style={{color:"#22c55e",fontSize:10,fontWeight:700,marginBottom:2}}>Ventana de inversión recomendada</div>
+                  <div style={{color:"white",fontSize:12,fontWeight:700}}>
+                    <span style={{color:"#94a3b8"}}>Desde</span> {opt.buy_from||"—"} <span style={{color:"#475569",margin:"0 4px"}}>→</span> <span style={{color:"#94a3b8"}}>Hasta</span> {opt.buy_until||"—"}
+                  </div>
+                </div>
+                <span style={{background:cc+"22",color:cc,fontSize:9,fontWeight:700,borderRadius:99,padding:"3px 8px",flexShrink:0,textAlign:"center"}}>Convicción<br/>{opt.conviction}</span>
+              </div>
+            )}
+            <div style={{color:"#94a3b8",fontSize:11,lineHeight:1.6,marginBottom:8}}>{opt.rationale}</div>
+            {opt.catalysts?.length>0&&(
+              <div style={{marginBottom:8}}>
+                <div style={{color:"#22c55e",fontSize:10,fontWeight:700,marginBottom:4}}>⚡ Catalizadores</div>
+                {opt.catalysts.map((c,i)=><div key={i} style={{color:"#94a3b8",fontSize:11,marginBottom:3,paddingLeft:8,borderLeft:"2px solid #22c55e44"}}>• {c}</div>)}
+              </div>
+            )}
+            {opt.risks?.length>0&&(
+              <>
+                <button onClick={()=>setOpen(!open)} style={{background:"none",border:"none",color:"#475569",fontSize:10,cursor:"pointer",padding:"0 0 6px",display:"block"}}>{open?"▲ Ocultar riesgos":"▼ Ver riesgos"}</button>
+                {open&&<div style={{marginBottom:8}}>
+                  <div style={{color:"#f87171",fontSize:10,fontWeight:700,marginBottom:3}}>⚠️ Riesgos</div>
+                  {opt.risks.map((r,i)=><div key={i} style={{color:"#94a3b8",fontSize:11,marginBottom:3,paddingLeft:8,borderLeft:"2px solid #f8717144"}}>• {r}</div>)}
+                </div>}
+              </>
+            )}
+            {allSources.length>0&&(
+              <div style={{marginTop:10,borderTop:"1px solid #1e293b",paddingTop:8}}>
+                <div style={{color:"#38bdf8",fontSize:10,fontWeight:700,marginBottom:5}}>🔗 Fuentes e investigaciones consultadas</div>
+                <div style={{display:"flex",flexWrap:"wrap",gap:4}}>
+                  {allSources.map((s,i)=>(
+                    <span key={i} style={{background:"#0f2027",border:"1px solid #1e3a4a",borderRadius:5,padding:"2px 8px",color:"#38bdf8",fontSize:9,display:"inline-flex",alignItems:"center",gap:4}}>
+                      <span style={{color:"#475569"}}>#{i+1}</span> {s}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    function DiscoverPanel({data}){
+      if(!data)return null;
+      if(data.error)return React.createElement("div",{style:{textAlign:"center",marginTop:40,color:"#f87171"}},`⚠️ ${data.error}`);
+      const ops=data.opportunities||[];
+      return(
+        <div style={{maxWidth:960,margin:"0 auto"}}>
+          {data.market_context&&(
+            <div style={{background:"#0f172a",border:"1px solid #1e293b",borderRadius:10,padding:"12px 16px",marginBottom:16}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6,flexWrap:"wrap",gap:6}}>
+                <div style={{color:"#38bdf8",fontSize:10,fontWeight:700,textTransform:"uppercase",letterSpacing:1}}>📡 Contexto de mercado actual</div>
+                <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+                  {data.category&&<span style={{background:"#1e1b4b",color:"#a5b4fc",fontSize:10,borderRadius:99,padding:"1px 10px"}}>{data.category}</span>}
+                  {data.tier&&data.tier!=="Todos los tamaños"&&<span style={{background:"#0c2233",color:"#38bdf8",fontSize:10,borderRadius:99,padding:"1px 10px"}}>{data.tier}</span>}
+                  <span style={{color:"#22c55e",fontSize:10,background:"#052e16",border:"1px solid #166534",borderRadius:99,padding:"1px 10px"}}>🟢 {data.search_date||TODAY_SHORT}</span>
+                </div>
+              </div>
+              <div style={{color:"#cbd5e1",fontSize:12,lineHeight:1.6}}>{data.market_context}</div>
+            </div>
+          )}
+          <div style={{color:"#475569",fontSize:10,fontWeight:700,letterSpacing:1,marginBottom:10,textTransform:"uppercase"}}>💡 Top 6 oportunidades de inversión — {TODAY}</div>
+          {ops.length===0&&<div style={{color:"#f87171",textAlign:"center",marginTop:20}}>No se obtuvieron oportunidades. Intenta de nuevo.</div>}
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(290px,1fr))",gap:14}}>
+            {ops.map((opt,i)=>React.createElement(OpportunityCard,{key:i,opt}))}
+          </div>
+        </div>
+      );
+    }
+
+    const AGENTS_DEF = [
+      {id:"market_scout",label:"Market Scout",      emoji:"🌍",color:"#38bdf8",desc:"Mercado, sector, posicionamiento y competencia"},
+      {id:"fundamental", label:"Fundamental Analyst",emoji:"📊",color:"#a78bfa",desc:"P/E, EPS, márgenes, deuda, FCF y calidad de beneficios"},
+      {id:"technical",   label:"Technical Analyst",  emoji:"📈",color:"#34d399",desc:"Precio, tendencias, RSI, MACD, soportes y patrones"},
+      {id:"sentiment",   label:"Sentiment Agent",    emoji:"📰",color:"#fb923c",desc:"Noticias, ratings analistas, RRSS, short interest, insiders"},
+      {id:"risk",        label:"Risk Manager",       emoji:"🛡️",color:"#f87171",desc:"Volatilidad, beta, VaR, riesgos específicos y regulatorios"},
+      {id:"macro",       label:"Macro Agent",        emoji:"🏦",color:"#e879f9",desc:"Fed, inflación, ciclo económico, DXY y geopolítica"},
+      {id:"portfolio",   label:"Portfolio Optimizer",emoji:"⚖️",color:"#fbbf24",desc:"Correlaciones, Sharpe, Sortino, peso óptimo y cobertura"},
+      {id:"report",      label:"Report Generator",   emoji:"📋",color:"#6366f1",desc:"Síntesis ejecutiva y 6 opciones de inversión concretas"},
+    ];
+
+    function ReportPanel({results,errors,statuses}){
+      const rep=results["report"]||{};
+      const ops=rep.investment_options||[];
+      const rec=rep.recommendation||"—";
+      const recColor=rec==="COMPRAR"?"#22c55e":rec==="VENDER"?"#f87171":"#fbbf24";
+      return(
+        <div style={{maxWidth:960,margin:"0 auto"}}>
+          {["Capa 1 — Análisis (paralelo)","Capa 2 — Decisión (paralelo)","Capa 3 — Recomendación final"].map((label,li)=>{
+            const slice=li===0?AGENTS_DEF.slice(0,4):li===1?AGENTS_DEF.slice(4,7):AGENTS_DEF.slice(7);
+            return(
+              <div key={li}>
+                <div style={{color:"#475569",fontSize:10,fontWeight:700,letterSpacing:1,marginBottom:6,textTransform:"uppercase"}}>{label}</div>
+                <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:8,marginBottom:14}}>
+                  {slice.map(a=>React.createElement(AgentCard,{key:a.id,agent:a,result:results[a.id]||{},status:statuses[a.id]||"idle",error:errors[a.id]}))}
+                </div>
+              </div>
+            );
+          })}
+          {Object.keys(rep).length>0&&(
+            <div style={{background:"linear-gradient(135deg,#1e1b4b,#0f172a)",border:"2px solid #6366f1",borderRadius:14,padding:16,marginTop:8}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:14}}>
+                <div>
+                  <div style={{color:"#a5b4fc",fontSize:11,fontWeight:600,marginBottom:2}}>RECOMENDACIÓN FINAL</div>
+                  <div style={{color:recColor,fontSize:28,fontWeight:900,letterSpacing:2}}>{rec}</div>
+                  <div style={{color:"#64748b",fontSize:10,marginTop:2}}>Verificado — {TODAY}</div>
+                </div>
+                <div style={{textAlign:"right"}}>
+                  <div style={{color:"#6366f1",fontSize:10}}>Convicción</div>
+                  <div style={{color:"white",fontWeight:700,fontSize:16,textTransform:"uppercase"}}>{rep.conviction||"—"}</div>
+                  <div style={{color:"#64748b",fontSize:10,marginTop:2}}>{rep.time_horizon||"—"}</div>
+                </div>
+              </div>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}}>
+                <div style={{background:"#0f172a",borderRadius:8,padding:10}}>
+                  <div style={{color:"#22c55e",fontSize:10,fontWeight:700,marginBottom:5}}>✅ Puntos positivos</div>
+                  {(rep.key_positives||[]).map((p,i)=><div key={i} style={{color:"#94a3b8",fontSize:11,marginBottom:3}}>• {p}</div>)}
+                </div>
+                <div style={{background:"#0f172a",borderRadius:8,padding:10}}>
+                  <div style={{color:"#f87171",fontSize:10,fontWeight:700,marginBottom:5}}>⚠️ Riesgos</div>
+                  {(rep.key_risks||[]).map((r,i)=><div key={i} style={{color:"#94a3b8",fontSize:11,marginBottom:3}}>• {r}</div>)}
+                </div>
+              </div>
+              {rep.summary&&<div style={{background:"#0f172a",borderRadius:8,padding:10,marginBottom:8}}>
+                <div style={{color:"#a5b4fc",fontSize:10,fontWeight:700,marginBottom:4}}>📋 Resumen ejecutivo</div>
+                <div style={{color:"#cbd5e1",fontSize:12,lineHeight:1.6}}>{rep.summary}</div>
+              </div>}
+              {rep.action_plan&&<div style={{background:"#0f172a",borderRadius:8,padding:10,marginBottom:12}}>
+                <div style={{color:"#fbbf24",fontSize:10,fontWeight:700,marginBottom:4}}>🎯 Plan de acción</div>
+                <div style={{color:"#cbd5e1",fontSize:12,lineHeight:1.6}}>{rep.action_plan}</div>
+              </div>}
+              <div style={{display:"flex",gap:10,marginBottom:ops.length>0?14:0}}>
+                <div style={{background:"#0f172a",borderRadius:8,padding:"8px 12px",flex:1,textAlign:"center"}}>
+                  <div style={{color:"#64748b",fontSize:10}}>Score global</div>
+                  <div style={{color:"#6366f1",fontWeight:800,fontSize:20}}>{rep.overall_score||"—"}/10</div>
+                </div>
+                <div style={{background:"#0f172a",borderRadius:8,padding:"8px 12px",flex:2,textAlign:"center"}}>
+                  <div style={{color:"#64748b",fontSize:10}}>Precio objetivo</div>
+                  <div style={{color:"#e2e8f0",fontWeight:700,fontSize:13,marginTop:3}}>{rep.price_target||"—"}</div>
+                </div>
+              </div>
+              {ops.length>0&&<>
+                <div style={{color:"#a5b4fc",fontSize:10,fontWeight:700,marginBottom:10,letterSpacing:1,textTransform:"uppercase"}}>💡 6 Opciones de inversión recomendadas</div>
+                <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(290px,1fr))",gap:12}}>
+                  {ops.map((opt,i)=>React.createElement(OpportunityCard,{key:i,opt}))}
+                </div>
+              </>}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function App(){
+      const [query,setQuery]         = useState("");
+      const [category,setCategory]   = useState("all");
+      const [tier,setTier]           = useState("all");
+      const [catOpen,setCatOpen]     = useState(false);
+      const [tierOpen,setTierOpen]   = useState(false);
+      const [mode,setMode]           = useState(null);
+      const [running,setRunning]     = useState(false);
+      const [statuses,setStatuses]   = useState({});
+      const [results,setResults]     = useState({});
+      const [errors,setErrors]       = useState({});
+      const [discoverData,setDiscover] = useState(null);
+      const inputRef = useRef();
+
+      const setSt=(id,s)=>setStatuses(p=>({...p,[id]:s}));
+      const setRe=(id,r)=>setResults(p=>({...p,[id]:r}));
+      const setEr=(id,e)=>setErrors(p=>({...p,[id]:e}));
+
+      const run=async()=>{
+        if(running)return;
+        const isDiscover=!query.trim();
+        setRunning(true); setMode(isDiscover?"discover":"analyze");
+        setStatuses({}); setResults({}); setErrors({}); setDiscover(null);
+        if(isDiscover){
+          const res=await callAgent("discover","",{category,tier});
+          setDiscover(res.ok?res.data:{error:res.error||"Sin datos"});
+          setRunning(false); return;
+        }
+        const l1=["market_scout","fundamental","technical","sentiment"];
+        const l2=["risk","macro","portfolio"];
+        l1.forEach(id=>setSt(id,"loading"));
+        const r1=await Promise.all(l1.map(async id=>{
+          const r=await callAgent(id,query);
+          if(r.ok){setSt(id,"done");setRe(id,r.data);return{id,r:r.data};}
+          setSt(id,"error");setEr(id,r.error);return{id,r:{}};
+        }));
+        const ctx1=r1.filter(x=>Object.keys(x.r).length>0).map(({id,r})=>`[${id}]:${JSON.stringify(r)}`).join("\n");
+        l2.forEach(id=>setSt(id,"loading"));
+        const r2=await Promise.all(l2.map(async id=>{
+          const r=await callAgent(id,query,ctx1);
+          if(r.ok){setSt(id,"done");setRe(id,r.data);return{id,r:r.data};}
+          setSt(id,"error");setEr(id,r.error);return{id,r:{}};
+        }));
+        const ctx2=r2.filter(x=>Object.keys(x.r).length>0).map(({id,r})=>`[${id}]:${JSON.stringify(r)}`).join("\n");
+        setSt("report","loading");
+        const rep=await callAgent("report",query,ctx1+"\n"+ctx2);
+        if(rep.ok){setSt("report","done");setRe("report",rep.data);}
+        else{setSt("report","error");setEr("report",rep.error);}
+        setRunning(false);
+      };
+
+      const examples=["Apple (AAPL)","Bitcoin (BTC)","Nvidia (NVDA)","Oro (XAU/USD)","Tesla (TSLA)"];
+      const catSel=CATEGORIES.find(c=>c.id===category);
+      const tierSel=TIERS.find(t=>t.id===tier);
+      const tierBorderColor=tier==="tier1"?"#a78bfa":tier==="tier2"?"#38bdf8":tier==="tier3"?"#22c55e":"#334155";
+
+      return(
+        <div style={{background:"#020617",minHeight:"100vh",color:"white",fontFamily:"system-ui,sans-serif",display:"flex",flexDirection:"column"}}>
+          {/* HEADER */}
+          <div style={{background:"#020617",borderBottom:"1px solid #1e293b",padding:"12px 16px",position:"sticky",top:0,zIndex:20}}>
+            <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8,flexWrap:"wrap"}}>
+              <span style={{fontSize:20}}>🤖</span>
+              <span style={{fontWeight:800,fontSize:15,background:"linear-gradient(90deg,#6366f1,#38bdf8)",WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent"}}>AI Broker · Multi-Agent</span>
+              <span style={{background:"#0f2027",border:"1px solid #1e3a4a",borderRadius:99,padding:"1px 8px",color:"#38bdf8",fontSize:10}}>🔍 Web Search</span>
+              <span style={{background:"#052e16",border:"1px solid #166534",borderRadius:99,padding:"1px 8px",color:"#22c55e",fontSize:10}}>📅 {TODAY}</span>
+            </div>
+            {/* Row 1 */}
+            <div style={{display:"flex",gap:8,alignItems:"center",marginBottom:!query.trim()?8:0}}>
+              <button onClick={run} disabled={running}
+                style={{flexShrink:0,background:running?"#1e293b":"linear-gradient(135deg,#6366f1,#4f46e5)",border:"none",borderRadius:8,padding:"10px 18px",color:running?"#475569":"white",fontWeight:700,fontSize:13,cursor:running?"not-allowed":"pointer",whiteSpace:"nowrap"}}>
+                {running?"⏳":"▶"} {running?"Analizando…":query.trim()?"Analizar":"Descubrir"}
+              </button>
+              <input ref={inputRef} value={query}
+                onChange={e=>{setQuery(e.target.value);setCatOpen(false);setTierOpen(false);}}
+                onKeyDown={e=>e.key==="Enter"&&run()}
+                placeholder="Escribe un activo… o filtra abajo y pulsa ▶ Descubrir"
+                disabled={running}
+                style={{flex:1,minWidth:0,background:"#0f172a",border:"1px solid #334155",borderRadius:8,padding:"10px 12px",color:"white",fontSize:13,outline:"none"}}/>
+            </div>
+            {/* Row 2: filtros */}
+            {!query.trim()&&(
+              <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+                {/* Category */}
+                <div style={{position:"relative"}}>
+                  <button onClick={()=>{setCatOpen(p=>!p);setTierOpen(false);}} disabled={running}
+                    style={{background:"#0f172a",border:"1px solid #334155",borderRadius:8,padding:"7px 12px",color:"white",fontSize:12,cursor:"pointer",display:"flex",alignItems:"center",gap:5}}>
+                    <span>{catSel?.emoji}</span><span>{catSel?.label}</span>
+                    <span style={{color:"#475569",fontSize:10}}>{catOpen?"▲":"▼"}</span>
+                  </button>
+                  {catOpen&&(
+                    <div style={{position:"absolute",top:"calc(100% + 4px)",left:0,background:"#0f172a",border:"1px solid #334155",borderRadius:10,zIndex:100,minWidth:220,maxHeight:300,overflowY:"auto",boxShadow:"0 12px 40px #000c"}}>
+                      {CATEGORIES.map(cat=>(
+                        <button key={cat.id} onClick={()=>{setCategory(cat.id);setCatOpen(false);}}
+                          style={{width:"100%",background:category===cat.id?"#1e1b4b":"transparent",border:"none",borderBottom:"1px solid #1e293b",padding:"9px 14px",color:category===cat.id?"#a5b4fc":"#cbd5e1",fontSize:12,cursor:"pointer",display:"flex",alignItems:"center",gap:8,textAlign:"left"}}>
+                          <span style={{fontSize:15,width:22,textAlign:"center"}}>{cat.emoji}</span>
+                          <span style={{flex:1}}>{cat.label}</span>
+                          {category===cat.id&&<span style={{color:"#6366f1"}}>✓</span>}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                {/* Tier */}
+                <div style={{position:"relative"}}>
+                  <button onClick={()=>{setTierOpen(p=>!p);setCatOpen(false);}} disabled={running}
+                    style={{background:"#0f172a",border:`1px solid ${tierBorderColor}`,borderRadius:8,padding:"7px 12px",color:"white",fontSize:12,cursor:"pointer",display:"flex",alignItems:"center",gap:5}}>
+                    <span>{tierSel?.emoji}</span><span>{tierSel?.label}</span>
+                    {tier!=="all"&&<span style={{color:tierBorderColor,fontSize:9,fontWeight:700,background:tierBorderColor+"22",borderRadius:99,padding:"1px 6px"}}>{tierSel?.desc}</span>}
+                    <span style={{color:"#475569",fontSize:10}}>{tierOpen?"▲":"▼"}</span>
+                  </button>
+                  {tierOpen&&(
+                    <div style={{position:"absolute",top:"calc(100% + 4px)",left:0,background:"#0f172a",border:"1px solid #334155",borderRadius:10,zIndex:100,minWidth:240,boxShadow:"0 12px 40px #000c"}}>
+                      {TIERS.map(t=>{
+                        const tc=t.id==="tier1"?"#a78bfa":t.id==="tier2"?"#38bdf8":t.id==="tier3"?"#22c55e":"#64748b";
+                        return(
+                          <button key={t.id} onClick={()=>{setTier(t.id);setTierOpen(false);}}
+                            style={{width:"100%",background:tier===t.id?"#0f1f2f":"transparent",border:"none",borderBottom:"1px solid #1e293b",padding:"10px 14px",color:"white",fontSize:12,cursor:"pointer",display:"flex",alignItems:"center",gap:10,textAlign:"left"}}>
+                            <span style={{fontSize:16,width:22,textAlign:"center"}}>{t.emoji}</span>
+                            <div style={{flex:1}}>
+                              <div style={{color:tier===t.id?tc:"#cbd5e1",fontWeight:tier===t.id?700:400}}>{t.label}</div>
+                              {t.desc&&<div style={{color:"#475569",fontSize:10,marginTop:1}}>{t.desc}</div>}
+                            </div>
+                            {tier===t.id&&<span style={{color:tc}}>✓</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* BODY */}
+          <div style={{flex:1,overflowY:"auto",padding:"16px"}}>
+            {!mode&&(
+              <div style={{textAlign:"center",marginTop:28}}>
+                <div style={{fontSize:36,marginBottom:10}}>📈</div>
+                <div style={{color:"#94a3b8",fontSize:14,marginBottom:6}}>Pulsa <strong style={{color:"#6366f1"}}>▶ Descubrir</strong> para las 6 mejores oportunidades a <strong style={{color:"#22c55e"}}>{TODAY}</strong></div>
+                <div style={{color:"#475569",fontSize:12,marginBottom:16}}>o escribe un activo para analizarlo con 7 agentes especializados</div>
+                <div style={{display:"flex",justifyContent:"center",gap:8,flexWrap:"wrap"}}>
+                  {examples.map(ex=><button key={ex} onClick={()=>setQuery(ex)} style={{background:"#0f172a",border:"1px solid #1e293b",borderRadius:99,padding:"6px 14px",color:"#94a3b8",fontSize:12,cursor:"pointer"}}>{ex}</button>)}
+                </div>
+              </div>
+            )}
+            {mode==="discover"&&(
+              running
+                ?<div style={{textAlign:"center",marginTop:50}}>
+                   <div style={{fontSize:36,marginBottom:12,animation:"pulse 1s infinite"}}>🔍</div>
+                   <div style={{fontSize:14,color:"#94a3b8",marginBottom:4}}>Buscando en <strong>{catSel?.emoji} {catSel?.label}</strong>{tier!=="all"&&<> · <strong>{tierSel?.emoji} {tierSel?.label}</strong></>}…</div>
+                   <div style={{color:"#475569",fontSize:12}}>Consultando 15 fuentes por agente en tiempo real…</div>
+                 </div>
+                :React.createElement(DiscoverPanel,{data:discoverData})
+            )}
+            {mode==="analyze"&&React.createElement(ReportPanel,{results,errors,statuses})}
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.render(React.createElement(App), document.getElementById("root"));
+  </script>
+</body>
+</html>
